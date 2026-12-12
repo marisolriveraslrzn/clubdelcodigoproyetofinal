@@ -921,3 +921,96 @@
     }
 
     // Slide 5: Laboratorio de Variables (FOV y RES)
+    function updateVariablesLab() {
+      const fovSlider = document.getElementById('slider-fov');
+      const resSlider = document.getElementById('slider-res');
+      const canvas = document.getElementById('lab-canvas');
+      if (!fovSlider || !resSlider || !canvas) return;
+
+      const fov = parseInt(fovSlider.value, 10);
+      const res = parseInt(resSlider.value, 10);
+
+      document.getElementById('val-fov').textContent = fov;
+      document.getElementById('val-res').textContent = res;
+
+      // Calcular FPS simulados según la resolución
+      const fps = Math.min(30, Math.max(12, Math.round(12 + res * 0.8)));
+      document.getElementById('val-fps').textContent = `${fps} FPS`;
+
+      canvas.width = 400;
+      canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+
+      // Cielo celeste y pasto verde estilo Scratch
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillRect(0, 0, 400, 120);
+      ctx.fillStyle = '#22C55E';
+      ctx.fillRect(0, 120, 400, 120);
+
+      // Dibujar columnas según RES (grosor del lápiz) y FOV
+      const step = Math.max(2, res);
+      const scaleFactor = 80 / fov;
+
+      for (let x = 0; x < 400; x += step) {
+        const normX = (x - 200) / 200; // -1 a 1
+        const adjusted = normX / scaleFactor;
+
+        if (Math.abs(adjusted) > 0.25 && Math.abs(adjusted) < 1.1) {
+          const depth = Math.min(1, (Math.abs(adjusted) - 0.25) / 0.75);
+          const wallHeight = 36 + depth * 150;
+          const r = Math.floor(45 + depth * 125);
+          const g = Math.floor(28 + depth * 75);
+          const b = Math.floor(14 + depth * 35);
+
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+          ctx.fillRect(x, 120 - wallHeight / 2, step - 1, wallHeight);
+        }
+      }
+
+      // Dibujar estrellas 3D flotando en el pasillo
+      drawPixelStar(ctx, 135, 132, 16);
+      drawPixelStar(ctx, 315, 136, 22);
+    }
+
+    function drawPixelStar(ctx, cx, cy, size) {
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(cx - size / 2, cy - size / 4, size, size / 2);
+      ctx.fillRect(cx - size / 4, cy - size / 2, size / 2, size);
+      ctx.fillStyle = '#FEF9C3';
+      ctx.fillRect(cx - size / 6, cy - size / 6, size / 3, size / 3);
+    }
+
+    // Slide 6: Resaltar tarjetas de regla cerca/lejos
+    function highlightRule(which) {
+      playSound('coin');
+      const near = document.getElementById('rule-near');
+      const far = document.getElementById('rule-far');
+      if (!near || !far) return;
+
+      if (which === 'near') {
+        near.classList.add('ring-8', 'ring-[#22C55E]/40', 'scale-105');
+        far.classList.remove('ring-8', 'ring-[#FF6B6B]/40', 'scale-105');
+      } else {
+        far.classList.add('ring-8', 'ring-[#FF6B6B]/40', 'scale-105');
+        near.classList.remove('ring-8', 'ring-[#22C55E]/40', 'scale-105');
+      }
+    }
+
+    // Slide 7: Activar los 3 bloques de Scratch
+    function activateBlock(num) {
+      playSound('coin');
+      const block = document.getElementById(`scratch-block-${num}`);
+      const icon = document.getElementById(`check-${num}`);
+      if (!block || !icon) return;
+
+      block.classList.add('ring-4', 'ring-yellow-300', 'scale-[1.02]');
+      icon.className = 'fa-solid fa-circle-check text-2xl text-yellow-200';
+    }
+
+    // Inicializar aplicación al cargar
+    window.addEventListener('DOMContentLoaded', () => {
+      renderSlide();
+    });
+  </script>
+</body>
+</html>
