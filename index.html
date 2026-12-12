@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Raycasting en Scratch - App Interactiva</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fuentes Arcade / Infantil -->
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <!-- Iconos -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <!-- Tone.js para sonidos arcade sin URLs externas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <style>
+    body {
+      font-family: 'Fredoka', sans-serif;
+      background-color: #1A103C;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .font-pixel {
+      font-family: 'Silkscreen', monospace;
+    }
+    /* Estilo botón arcade 3D */
+    .btn-arcade {
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+    }
+    .btn-arcade:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+    }
+    /* Animación flotante para estrellas y personajes */
+    @keyframes floatPixel {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    .animate-float {
+      animation: floatPixel 2.2s ease-in-out infinite;
+    }
+    /* Transición entre diapositivas */
+    .slide-enter {
+      animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.95) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    /* Sliders estilo Scratch */
+    input[type=range] {
+      accent-color: #0284C7;
+      cursor: pointer;
+    }
+    canvas {
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between text-slate-900">
+
+  <!-- BARRA SUPERIOR HUD (ESTILO SCRATCH) -->
+  <header class="w-full bg-[#120A2A] border-b-4 border-[#2E1E6B] px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-3">
+      <div class="bg-[#FF9F1C] text-[#1A103C] font-pixel font-bold px-3 py-1 rounded-xl text-sm md:text-base shadow">
+        SCRATCH 3D
+      </div>
+      <span class="text-white font-bold text-base md:text-lg hidden sm:inline">
+        Aventura Raycasting
+      </span>
+    </div>
+
+    <!-- Indicador de Nivel / Progreso -->
+    <div class="flex items-center gap-2 bg-[#1E1347] px-4 py-1.5 rounded-2xl border-2 border-[#3B2885]">
+      <span class="font-pixel text-xs md:text-sm text-[#A5F3FC]">NIVEL</span>
+      <span id="slide-counter" class="font-pixel text-base md:text-lg text-[#FACC15] font-bold">1 / 8</span>
+    </div>
+
+    <!-- Botón de sonido y pantalla completa -->
+    <div class="flex items-center gap-2">
+      <button id="sound-toggle" onclick="toggleSound()" class="btn-arcade bg-[#22C55E] hover:bg-[#16A34A] text-white font-pixel text-xs md:text-sm px-3 py-2 rounded-xl flex items-center gap-2" title="Activar/Desactivar sonido">
+        <i id="sound-icon" class="fa-solid fa-volume-high"></i>
+        <span class="hidden sm:inline">SONIDO ON</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL DE LA DIAPOSITIVA INTERACTIVA -->
+  <main class="flex-grow flex items-center justify-center p-3 sm:p-6">
+    <div id="slide-stage" class="w-full max-w-5xl min-h-[520px] md:min-h-[580px] rounded-3xl shadow-2xl border-4 border-white/20 overflow-hidden flex flex-col justify-between relative transition-colors duration-300">
+      <!-- El contenido dinámico se renderiza aquí -->
+    </div>
+  </main>
+
+  <!-- BARRA INFERIOR DE NAVEGACIÓN ARCADE -->
+  <footer class="w-full bg-[#120A2A] border-t-4 border-[#2E1E6B] px-4 py-3 flex items-center justify-between gap-4 z-20">
+    <button id="btn-prev" onclick="changeSlide(-1)" class="btn-arcade bg-[#FF6B6B] hover:bg-[#EF4444] disabled:opacity-40 text-white font-pixel text-sm md:text-base px-5 py-3 rounded-2xl flex items-center gap-2">
+      <i class="fa-solid fa-caret-left text-xl"></i>
+      <span>ATRÁS</span>
+    </button>
+
+    <!-- Puntos de navegación rápida -->
+    <div id="dots-container" class="flex items-center gap-2 overflow-x-auto py-1"></div>
+
+    <button id="btn-next" onclick="changeSlide(1)" class="btn-arcade bg-[#38BDF8] hover:bg-[#0284C7] text-[#1A103C] font-pixel font-bold text-sm md:text-base px-5 py-3 rounded-2xl flex items-center gap-2">
+      <span>SIGUIENTE</span>
+      <i class="fa-solid fa-caret-right text-xl"></i>
+    </button>
+  </footer>
+
+  <script>
+    // ==========================================
+    // 1. SISTEMA DE SONIDO ARCADE (TONE.JS)
+    // ==========================================
+    let soundEnabled = true;
+    let synth = null;
+
+    function initAudio() {
+      if (!synth && typeof Tone !== 'undefined') {
+        synth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: "square" },
+          envelope: { attack: 0.01, decay: 0.1, sustain: 0.05, release: 0.1 }
+        }).toDestination();
+        synth.volume.value = -12;
+      }
+    }
+
+    function playSound(type) {
+      if (!soundEnabled) return;
+      try {
+        initAudio();
+        if (Tone.context.state !== 'running') {
+          Tone.start();
+        }
+        const now = Tone.now();
+        if (type === 'click') {
+          synth.triggerAttackRelease("C5", "16n", now);
+        } else if (type === 'coin') {
+          synth.triggerAttackRelease("B5", "16n", now);
+          synth.triggerAttackRelease("E6", "8n", now + 0.08);
+        } else if (type === 'ray') {
+          synth.triggerAttackRelease("G4", "32n", now);
+        } else if (type === 'win') {
+          synth.triggerAttackRelease("C5", "16n", now);
+          synth.triggerAttackRelease("E5", "16n", now + 0.1);
+          synth.triggerAttackRelease("G5", "16n", now + 0.2);
+          synth.triggerAttackRelease("C6", "8n", now + 0.3);
+        }
+      } catch (e) {
+        // Ignorar si el navegador bloquea audio antes de interacción
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('sound-toggle');
+      const icon = document.getElementById('sound-icon');
+      if (soundEnabled) {
+        btn.classList.remove('bg-slate-600');
+        btn.classList.add('bg-[#22C55E]');
+        icon.className = 'fa-solid fa-volume-high';
+        btn.querySelector('span').textContent = 'SONIDO ON';
+        playSound('coin');
+      } else {
+        btn.classList.remove('bg-[#22C55E]');
+        btn.classList.add('bg-slate-600');
+        icon.className = 'fa-solid fa-volume-xmark';
+        btn.querySelector('span').textContent = 'SONIDO OFF';
+      }
+    }
+
+    // ==========================================
+    // 2. DATOS Y PLANTILLAS DE LAS DIAPOSITIVAS
+    // ==========================================
+    let currentSlide = 0;
+    let activeAnimationId = null;
+
+    const slides = [
+      // SLIDE 1: PORTADA INTERACTIVA (DUPLA PLAYER 1 & PLAYER 2)
+      {
+        bg: "bg-[#1A103C]",
+        render: () => `
+          <div class="flex-grow flex flex-col md:flex-row items-center justify-between p-6 md:p-12 gap-8 slide-enter">
+            <div class="flex-1 text-center md:text-left">
+              <div class="inline-flex flex-wrap items-center gap-2 mb-4">
+                <span class="bg-[#FF9F1C] text-[#1A103C] font-pixel font-bold px-3 py-1 rounded-xl text-xs sm:text-sm">
+                  PROYECTO FINAL • SCRATCH 2
+                </span>
+                <span class="bg-[#22C55E] text-[#1A103C] font-pixel font-bold px-3 py-1 rounded-xl text-xs sm:text-sm">
+                  PLAYER 1 + PLAYER 2
+                </span>
+              </div>
+              <h1 class="text-4xl sm:text-5xl md:text-6xl font-bold text-white leading-tight mb-4">
+                De <span class="text-[#38BDF8]">2D Clásico</span> al <span class="text-[#FACC15]">3D Raycasting</span>
+              </h1>
+              <p class="text-lg sm:text-xl text-[#A5F3FC] mb-8">
+                ¿Cómo pasamos de un laberinto tipo <strong class="text-white">Pac-Man</strong> a caminar por dentro en <strong class="text-white">3D</strong> usando Scratch?
+              </p>
+              <button onclick="changeSlide(1)" class="btn-arcade bg-[#22C55E] hover:bg-[#16A34A] text-white font-pixel text-lg px-8 py-4 rounded-2xl inline-flex items-center gap-3">
+                <i class="fa-solid fa-play"></i> ¡EMPEZAR AVENTURA!
+              </button>
+            </div>
+
+            <!-- Estrella Pixel Interactiva -->
+            <div class="flex-1 flex flex-col items-center justify-center">
+              <div onclick="collectHeroStar(this)" class="cursor-pointer animate-float bg-[#28195E] p-8 rounded-3xl border-4 border-[#FACC15] shadow-xl hover:scale-105 transition-transform text-center">
+                <svg class="w-44 h-44 sm:w-56 sm:h-56 mx-auto" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect x="7" y="1" width="2" height="2" fill="#FACC15"/>
+                  <rect x="6" y="3" width="4" height="2" fill="#FACC15"/>
+                  <rect x="2" y="5" width="12" height="2" fill="#FACC15"/>
+                  <rect x="3" y="7" width="10" height="2" fill="#FACC15"/>
+                  <rect x="4" y="9" width="8" height="2" fill="#FACC15"/>
+                  <rect x="3" y="11" width="4" height="2" fill="#FACC15"/>
+                  <rect x="9" y="11" width="4" height="2" fill="#FACC15"/>
+                  <rect x="2" y="13" width="3" height="2" fill="#FACC15"/>
+                  <rect x="11" y="13" width="3" height="2" fill="#FACC15"/>
+                  <rect x="6" y="6" width="1" height="2" fill="#1A103C"/>
+                  <rect x="9" y="6" width="1" height="2" fill="#1A103C"/>
+                  <rect x="7" y="2" width="1" height="1" fill="#FEF9C3"/>
+                  <rect x="4" y="5" width="2" height="1" fill="#FEF9C3"/>
+                </svg>
+                <span id="star-badge" class="mt-3 inline-block font-pixel text-xs sm:text-sm bg-[#FACC15] text-[#1A103C] px-3 py-1 rounded-lg font-bold">
+                  ¡TÓCAME! +100 PTS
+                </span>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 2 (NUEVA): EVOLUCIÓN PAC-MAN 2D A RAYCASTING 3D INTERACTIVO
+      {
+        bg: "bg-[#120A2A]",
+        onEnter: () => renderPacmanEvolution('2d'),
+        render: () => `
+          <div class="flex-grow flex flex-col p-6 md:p-8 slide-enter text-white">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <span class="font-pixel text-xs bg-[#38BDF8] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 1</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white mt-1">
+                  1. La Evolución: De Pac-Man (2D) a 3D
+                </h2>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="renderPacmanEvolution('2d')" id="btn-pac-2d" class="btn-arcade bg-[#FACC15] text-[#1A103C] font-pixel text-xs sm:text-sm px-4 py-2.5 rounded-xl font-bold">
+                  <i class="fa-solid fa-table-cells mr-1"></i> MODO PAC-MAN 2D
+                </button>
+                <button onclick="renderPacmanEvolution('3d')" id="btn-pac-3d" class="btn-arcade bg-[#FF6B6B] text-white font-pixel text-xs sm:text-sm px-4 py-2.5 rounded-xl font-bold">
+                  <i class="fa-solid fa-vr-cardboard mr-1"></i> ¡ENTRAR EN 3D!
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center flex-grow">
+              <!-- Pantalla Arcade Pac-Man 2D / 3D -->
+              <div class="md:col-span-7 bg-[#090516] rounded-3xl p-4 border-4 border-[#3B2885] flex flex-col items-center">
+                <canvas id="pacman-canvas" class="w-full h-60 sm:h-64 rounded-2xl"></canvas>
+              </div>
+
+              <!-- Explicación visual para el alumno -->
+              <div class="md:col-span-5 flex flex-col gap-4">
+                <div id="pac-info-box" class="bg-[#1E1347] border-2 border-[#FACC15] rounded-2xl p-5">
+                  <h3 id="pac-title" class="font-pixel text-lg text-[#FACC15] mb-2">
+                    JUEGO CLÁSICO 2D (PAC-MAN)
+                  </h3>
+                  <p id="pac-desc" class="text-base sm:text-lg text-[#E0F2FE] leading-relaxed">
+                    En los juegos 2D miramos el mapa <strong>desde el techo</strong> (como un helicóptero). Vemos todas las paredes azules, los puntitos y los fantasmas al mismo tiempo.
+                  </p>
+                </div>
+
+                <div class="bg-[#28195E] rounded-2xl p-4 flex items-center gap-3">
+                  <i class="fa-solid fa-lightbulb text-2xl text-[#FACC15]"></i>
+                  <p class="text-sm sm:text-base text-white">
+                    <strong>El gran salto:</strong> Usamos el <u>mismo laberinto</u>, ¡pero ponemos la cámara adentro de los ojos del personaje!
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 3: INTERRUPTOR 2D VS 3D (ILUSIÓN ÓPTICA)
+      {
+        bg: "bg-[#F0FDF4]",
+        render: () => `
+          <div class="flex-grow flex flex-col p-6 md:p-10 slide-enter">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <span class="font-pixel text-xs bg-[#38BDF8] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 1</span>
+                <h2 class="text-2xl sm:text-4xl font-bold text-[#1A103C] mt-1">
+                  2. El Gran Truco: ¿2D o 3D?
+                </h2>
+              </div>
+              <button onclick="toggleDimensionView()" id="dim-btn" class="btn-arcade bg-[#FF9F1C] text-[#1A103C] font-pixel text-sm sm:text-base px-5 py-3 rounded-2xl font-bold">
+                <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> CAMBIAR VISTA (2D / 3D)
+              </button>
+            </div>
+
+            <div class="flex-grow grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+              <!-- Tarjeta Izquierda: Mapa 2D -->
+              <div id="card-2d" class="bg-white rounded-3xl p-6 border-4 border-[#22C55E] shadow-lg transition-all duration-300">
+                <div class="flex items-center justify-between mb-3">
+                  <span class="font-pixel text-sm bg-[#DCFCE7] text-[#166534] px-3 py-1 rounded-lg font-bold">LO QUE VE SCRATCH</span>
+                  <span class="font-pixel text-lg text-[#22C55E]">MAPA 2D</span>
+                </div>
+                <svg class="w-full h-48 rounded-2xl bg-[#E0F2FE] p-2" viewBox="0 0 16 12" shape-rendering="crispEdges">
+                  <rect x="0" y="0" width="16" height="2" fill="#854D0E"/>
+                  <rect x="0" y="10" width="16" height="2" fill="#854D0E"/>
+                  <rect x="0" y="0" width="2" height="12" fill="#854D0E"/>
+                  <rect x="14" y="0" width="2" height="12" fill="#854D0E"/>
+                  <rect x="5" y="4" width="4" height="2" fill="#A16207"/>
+                  <!-- Jugador -->
+                  <rect x="7" y="7" width="2" height="2" fill="#22C55E"/>
+                  <!-- Estrella -->
+                  <rect x="11" y="4" width="2" height="2" fill="#FACC15"/>
+                </svg>
+                <p class="mt-4 text-lg text-slate-700 font-medium">
+                  En realidad, nuestro juego es un <strong>laberinto plano</strong> visto desde arriba.
+                </p>
+              </div>
+
+              <!-- Tarjeta Derecha: Ilusión 3D -->
+              <div id="card-3d" class="bg-white rounded-3xl p-6 border-4 border-[#38BDF8] shadow-lg transition-all duration-300">
+                <div class="flex items-center justify-between mb-3">
+                  <span class="font-pixel text-sm bg-[#E0F2FE] text-[#0369A1] px-3 py-1 rounded-lg font-bold">LO QUE VE EL JUGADOR</span>
+                  <span class="font-pixel text-lg text-[#0284C7]">PANTALLA 3D</span>
+                </div>
+                <svg class="w-full h-48 rounded-2xl overflow-hidden" viewBox="0 0 16 12" shape-rendering="crispEdges">
+                  <rect x="0" y="0" width="16" height="6" fill="#67E8F9"/>
+                  <rect x="0" y="6" width="16" height="6" fill="#22C55E"/>
+                  <!-- Paredes en perspectiva -->
+                  <rect x="1" y="1" width="2" height="10" fill="#A16207"/>
+                  <rect x="3" y="2" width="2" height="8" fill="#854D0E"/>
+                  <rect x="5" y="3" width="2" height="6" fill="#57300D"/>
+                  <rect x="9" y="3" width="2" height="6" fill="#57300D"/>
+                  <rect x="11" y="2" width="2" height="8" fill="#854D0E"/>
+                  <rect x="13" y="1" width="2" height="10" fill="#A16207"/>
+                  <!-- Estrella 3D -->
+                  <rect x="7" y="5" width="2" height="2" fill="#FACC15"/>
+                </svg>
+                <p class="mt-4 text-lg text-slate-700 font-medium">
+                  ¡Scratch dibuja <strong>rayas verticales</strong> de distintos tamaños para engañar a tus ojos!
+                </p>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 4: SIMULADOR INTERACTIVO DE LINTERNA DE RAYOS (CANVAS 2D + 3D EN VIVO)
+      {
+        bg: "bg-[#FFFBEB]",
+        onEnter: () => startRaycastingPlayground(),
+        render: () => `
+          <div class="flex-grow flex flex-col p-5 md:p-8 slide-enter">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <span class="font-pixel text-xs bg-[#22C55E] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 2</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-[#1A103C] mt-1">
+                  3. ¡Prueba el Simulador de Rayos!
+                </h2>
+                <p class="text-sm sm:text-base text-slate-600">
+                  Mueve al personaje o gira su linterna para ver cómo se dibuja el mundo 3D en tiempo real.
+                </p>
+              </div>
+              <span class="font-pixel text-xs sm:text-sm bg-[#FEF08A] text-[#854D0E] px-3 py-1.5 rounded-xl border-2 border-[#FACC15]">
+                ¡INTERACTIVO!
+              </span>
+            </div>
+
+            <!-- Pantallas divididas: Izquierda Mapa 2D con rayos, Derecha Vista 3D -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-grow">
+              <div class="bg-[#1A103C] rounded-2xl p-3 flex flex-col items-center justify-between border-4 border-[#3B2885]">
+                <span class="font-pixel text-xs text-[#FACC15] mb-2">MAPA 2D (LINTERNA DE RAYOS)</span>
+                <canvas id="canvas2d" class="w-full h-52 sm:h-60 rounded-xl bg-[#0F0924]"></canvas>
+              </div>
+
+              <div class="bg-[#67E8F9] rounded-2xl p-3 flex flex-col items-center justify-between border-4 border-[#0284C7]">
+                <span class="font-pixel text-xs text-[#1A103C] mb-2">VISTA 3D EN SCRATCH</span>
+                <canvas id="canvas3d" class="w-full h-52 sm:h-60 rounded-xl"></canvas>
+              </div>
+            </div>
+
+            <!-- Controles táctiles / ratón para niños -->
+            <div class="mt-4 bg-white rounded-2xl p-3 border-2 border-amber-200 flex flex-wrap items-center justify-around gap-3">
+              <div class="flex items-center gap-2">
+                <button onclick="moveSimPlayer(-12)" class="btn-arcade bg-[#22C55E] text-white font-pixel px-4 py-2 rounded-xl text-sm">
+                  <i class="fa-solid fa-arrow-up"></i> ACERCAR
+                </button>
+                <button onclick="moveSimPlayer(12)" class="btn-arcade bg-[#22C55E] text-white font-pixel px-4 py-2 rounded-xl text-sm">
+                  <i class="fa-solid fa-arrow-down"></i> ALEJAR
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="rotateSimPlayer(-0.2)" class="btn-arcade bg-[#38BDF8] text-[#1A103C] font-pixel px-4 py-2 rounded-xl text-sm font-bold">
+                  <i class="fa-solid fa-rotate-left"></i> GIRAR IZQ
+                </button>
+                <button onclick="rotateSimPlayer(0.2)" class="btn-arcade bg-[#38BDF8] text-[#1A103C] font-pixel px-4 py-2 rounded-xl text-sm font-bold">
+                  <i class="fa-solid fa-rotate-right"></i> GIRAR DER
+                </button>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 5: LABORATORIO DE VARIABLES SCRATCH (FOV & RES)
+      {
+        bg: "bg-[#ECFEFF]",
+        onEnter: () => updateVariablesLab(),
+        render: () => `
+          <div class="flex-grow flex flex-col p-6 md:p-8 slide-enter">
+            <div class="mb-2">
+              <span class="font-pixel text-xs bg-[#22C55E] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 2</span>
+              <h2 class="text-2xl sm:text-4xl font-bold text-[#1A103C] mt-1">
+                4. Las Variables Mágicas de Scratch
+              </h2>
+            </div>
+            <p class="text-base sm:text-lg text-slate-700 mb-5">
+              Desliza los controles naranja como en Scratch para cambiar los gráficos del juego:
+            </p>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center flex-grow">
+              <!-- Controles estilo Scratch -->
+              <div class="md:col-span-5 flex flex-col gap-4">
+                <!-- Slider FOV -->
+                <div class="bg-[#E2E8F0] border-2 border-slate-300 rounded-2xl p-4 shadow-sm">
+                  <div class="flex justify-between items-center mb-2">
+                    <span class="font-bold text-slate-800">FOV (Campo de visión)</span>
+                    <span id="val-fov" class="bg-[#FF8C1A] text-white font-bold px-3 py-0.5 rounded-lg text-sm">80</span>
+                  </div>
+                  <input type="range" id="slider-fov" min="40" max="120" value="80" oninput="updateVariablesLab()" class="w-full">
+                  <p class="text-xs text-slate-600 mt-1">Controla qué tan ancho es el abanico de rayos.</p>
+                </div>
+
+                <!-- Slider RES -->
+                <div class="bg-[#E2E8F0] border-2 border-slate-300 rounded-2xl p-4 shadow-sm">
+                  <div class="flex justify-between items-center mb-2">
+                    <span class="font-bold text-slate-800">RES (Grosor del lápiz)</span>
+                    <span id="val-res" class="bg-[#FF8C1A] text-white font-bold px-3 py-0.5 rounded-lg text-sm">8</span>
+                  </div>
+                  <input type="range" id="slider-res" min="2" max="24" step="2" value="8" oninput="updateVariablesLab()" class="w-full">
+                  <p class="text-xs text-slate-600 mt-1">Más bajo = más rayas finitas. Más alto = bloques más pixelados y rápidos.</p>
+                </div>
+
+                <!-- Indicador FPS -->
+                <div class="bg-white border-2 border-[#22C55E] rounded-2xl p-3 flex items-center justify-between">
+                  <span class="font-pixel text-sm text-[#166534]">VELOCIDAD (FPS):</span>
+                  <span id="val-fps" class="bg-[#22C55E] text-white font-pixel font-bold px-3 py-1 rounded-lg">24 FPS</span>
+                </div>
+              </div>
+
+              <!-- Pantalla Preview estilo el juego de Scratch -->
+              <div class="md:col-span-7 bg-[#67E8F9] rounded-3xl p-4 border-4 border-[#0284C7] flex flex-col items-center">
+                <div class="w-full flex justify-between items-center mb-2 px-2">
+                  <span class="bg-white/90 px-2 py-0.5 rounded text-xs font-bold text-slate-700">HEALTH <span class="bg-[#FF8C1A] text-white px-1.5 rounded">100</span></span>
+                  <span class="font-pixel text-2xl text-[#0284C7] font-bold">100</span>
+                  <span class="bg-white/90 px-2 py-0.5 rounded text-xs font-bold text-slate-700">ESTRELLAS <span class="bg-[#FF8C1A] text-white px-1.5 rounded">2</span></span>
+                </div>
+                <canvas id="lab-canvas" class="w-full h-56 sm:h-64 rounded-2xl shadow-inner"></canvas>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 6: REGLA DE TAMAÑO Y SOMBRA (TARJETAS INTERACTIVAS)
+      {
+        bg: "bg-[#F0FDF4]",
+        render: () => `
+          <div class="flex-grow flex flex-col p-6 md:p-10 slide-enter">
+            <div class="mb-2">
+              <span class="font-pixel text-xs bg-[#38BDF8] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 1</span>
+              <h2 class="text-2xl sm:text-4xl font-bold text-[#1A103C] mt-1">
+                5. ¿Por qué parece un túnel real?
+              </h2>
+            </div>
+            <p class="text-base sm:text-lg text-slate-600 mb-6">
+              Toca cada tarjeta para ver la regla secreta del lápiz de Scratch:
+            </p>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 flex-grow items-center">
+              <!-- Tarjeta Cerca -->
+              <div onclick="highlightRule('near')" id="rule-near" class="cursor-pointer bg-white rounded-3xl p-6 border-4 border-[#22C55E] shadow-lg hover:scale-[1.02] transition-transform">
+                <div class="flex items-center gap-4 mb-4">
+                  <div class="w-14 h-14 rounded-2xl bg-[#DCFCE7] flex items-center justify-center text-[#16A34A] text-2xl">
+                    <i class="fa-solid fa-up-down"></i>
+                  </div>
+                  <div>
+                    <h3 class="font-pixel text-xl text-[#14532D]">PARED CERCA</h3>
+                    <span class="text-sm font-bold text-[#16A34A]">Pocos pasos del rayo</span>
+                  </div>
+                </div>
+                <div class="bg-[#67E8F9] rounded-2xl h-36 relative overflow-hidden flex items-center justify-center">
+                  <div class="absolute bottom-0 w-full h-1/2 bg-[#22C55E]"></div>
+                  <div class="w-14 h-32 bg-[#A16207] z-10 rounded-sm shadow-md"></div>
+                </div>
+                <p class="mt-4 text-lg text-slate-700">
+                  Se dibuja una línea <strong>GIGANTE</strong> y con color <strong>BRILLANTE</strong>.
+                </p>
+              </div>
+
+              <!-- Tarjeta Lejos -->
+              <div onclick="highlightRule('far')" id="rule-far" class="cursor-pointer bg-white rounded-3xl p-6 border-4 border-[#FF6B6B] shadow-lg hover:scale-[1.02] transition-transform">
+                <div class="flex items-center gap-4 mb-4">
+                  <div class="w-14 h-14 rounded-2xl bg-[#FFE4E6] flex items-center justify-center text-[#E11D48] text-2xl">
+                    <i class="fa-solid fa-moon"></i>
+                  </div>
+                  <div>
+                    <h3 class="font-pixel text-xl text-[#881337]">PARED LEJOS</h3>
+                    <span class="text-sm font-bold text-[#E11D48]">Muchos pasos del rayo</span>
+                  </div>
+                </div>
+                <div class="bg-[#67E8F9] rounded-2xl h-36 relative overflow-hidden flex items-center justify-center">
+                  <div class="absolute bottom-0 w-full h-1/2 bg-[#22C55E]"></div>
+                  <div class="w-10 h-12 bg-[#1F1209] z-10 rounded-sm shadow-md"></div>
+                </div>
+                <p class="mt-4 text-lg text-slate-700">
+                  Se dibuja una línea <strong>CHIQUITA</strong> y bien <strong>OSCURA</strong> (sombra).
+                </p>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 7: LOS 3 BLOQUES CLAVE DE SCRATCH (INTERACTIVO)
+      {
+        bg: "bg-[#FFFBEB]",
+        render: () => `
+          <div class="flex-grow flex flex-col p-6 md:p-10 slide-enter">
+            <div class="mb-2">
+              <span class="font-pixel text-xs bg-[#22C55E] text-[#1A103C] px-2.5 py-1 rounded-lg font-bold">TURNO: PLAYER 2</span>
+              <h2 class="text-2xl sm:text-4xl font-bold text-[#1A103C] mt-1">
+                6. ¡La Receta Secreta en Scratch!
+              </h2>
+            </div>
+            <p class="text-base sm:text-lg text-slate-600 mb-6">
+              Toca cada bloque de Scratch en orden (1, 2 y 3) para armar el motor 3D:
+            </p>
+
+            <div class="flex flex-col gap-4 flex-grow justify-center">
+              <!-- Bloque 1: Lápiz -->
+              <div onclick="activateBlock(1)" id="scratch-block-1" class="cursor-pointer bg-[#0FBD8C] hover:brightness-105 text-white rounded-2xl p-5 shadow-md border-b-4 border-[#0B8E69] flex items-center justify-between transition-all">
+                <div class="flex items-center gap-4">
+                  <span class="font-pixel bg-white text-[#0FBD8C] w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xl">1</span>
+                  <div>
+                    <h3 class="font-pixel text-lg sm:text-xl">BORRAR TODO (LÁPIZ)</h3>
+                    <p class="text-sm sm:text-base text-emerald-50">Limpia el dibujo anterior antes de pintar el nuevo cuadro.</p>
+                  </div>
+                </div>
+                <i id="check-1" class="fa-regular fa-circle text-2xl"></i>
+              </div>
+
+              <!-- Bloque 2: Sensores -->
+              <div onclick="activateBlock(2)" id="scratch-block-2" class="cursor-pointer bg-[#4C97FF] hover:brightness-105 text-white rounded-2xl p-5 shadow-md border-b-4 border-[#3373CC] flex items-center justify-between transition-all">
+                <div class="flex items-center gap-4">
+                  <span class="font-pixel bg-white text-[#4C97FF] w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xl">2</span>
+                  <div>
+                    <h3 class="font-pixel text-lg sm:text-xl">REPETIR HASTA TOCAR PARED</h3>
+                    <p class="text-sm sm:text-base text-blue-50">El rayo avanza pasito a pasito midiendo la distancia.</p>
+                  </div>
+                </div>
+                <i id="check-2" class="fa-regular fa-circle text-2xl"></i>
+              </div>
+
+              <!-- Bloque 3: Mis Bloques (Turbo) -->
+              <div onclick="activateBlock(3)" id="scratch-block-3" class="cursor-pointer bg-[#FF6680] hover:brightness-105 text-white rounded-2xl p-5 shadow-md border-b-4 border-[#D94A64] flex items-center justify-between transition-all">
+                <div class="flex items-center gap-4">
+                  <span class="font-pixel bg-white text-[#FF6680] w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xl">3</span>
+                  <div>
+                    <h3 class="font-pixel text-lg sm:text-xl">SIN ACTUALIZAR PANTALLA</h3>
+                    <p class="text-sm sm:text-base text-rose-50">¡Supervelocidad! Lanza todos los rayos en 0.01 segundos.</p>
+                  </div>
+                </div>
+                <i id="check-3" class="fa-regular fa-circle text-2xl"></i>
+              </div>
+            </div>
+          </div>
+        `
+      },
+
+      // SLIDE 8: PANTALLA FINAL DE CELEBRACIÓN / TURNO DE JUGAR
+      {
+        bg: "bg-[#1A103C]",
+        onEnter: () => playSound('win'),
+        render: () => `
+          <div class="flex-grow flex flex-col items-center justify-center text-center p-6 md:p-12 slide-enter">
+            <div class="animate-float mb-6">
+              <svg class="w-28 h-28 mx-auto" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <rect x="4" y="2" width="8" height="2" fill="#FACC15"/>
+                <rect x="3" y="4" width="10" height="4" fill="#FACC15"/>
+                <rect x="5" y="8" width="6" height="3" fill="#FACC15"/>
+                <rect x="7" y="11" width="2" height="2" fill="#FACC15"/>
+                <rect x="4" y="13" width="8" height="2" fill="#FF9F1C"/>
+              </svg>
+            </div>
+            <div class="bg-[#22C55E] text-[#1A103C] font-pixel font-bold px-4 py-1 rounded-xl text-sm mb-4">
+              PLAYER 1 + PLAYER 2 • ¡DESAFÍO EN VIVO!
+            </div>
+            <h1 class="font-pixel text-3xl sm:text-5xl text-white mb-4">
+              ¡HORA DE PROBAR NUESTRO JUEGO!
+            </h1>
+            <p class="text-lg sm:text-2xl text-[#A5F3FC] max-w-2xl mb-8">
+              ¿Quién se anima a pasar y superar nuestro laberinto 3D en Scratch?
+            </p>
+            <button onclick="goToSlide(0)" class="btn-arcade bg-[#FACC15] hover:bg-[#EAB308] text-[#1A103C] font-pixel font-bold px-6 py-3 rounded-2xl text-base">
+              <i class="fa-solid fa-rotate-left mr-2"></i> VOLVER AL INICIO
+            </button>
+          </div>
+        `
+      }
+    ];
+
+    // ==========================================
+    // 3. LÓGICA DE NAVEGACIÓN Y RENDERIZADO
+    // ==========================================
+    function renderSlide() {
+      if (activeAnimationId) {
+        cancelAnimationFrame(activeAnimationId);
+        activeAnimationId = null;
+      }
+
+      const stage = document.getElementById('slide-stage');
+      const slide = slides[currentSlide];
+
+      // Actualizar fondo
+      stage.className = `w-full max-w-5xl min-h-[520px] md:min-h-[580px] rounded-3xl shadow-2xl border-4 border-white/20 overflow-hidden flex flex-col justify-between relative transition-colors duration-300 ${slide.bg}`;
+      stage.innerHTML = slide.render();
+
+      // Actualizar contador y botones
+      document.getElementById('slide-counter').textContent = `${currentSlide + 1} / ${slides.length}`;
+      document.getElementById('btn-prev').disabled = currentSlide === 0;
+
+      const btnNext = document.getElementById('btn-next');
+      if (currentSlide === slides.length - 1) {
+        btnNext.innerHTML = `<span>FIN</span> <i class="fa-solid fa-flag-checkered"></i>`;
+      } else {
+        btnNext.innerHTML = `<span>SIGUIENTE</span> <i class="fa-solid fa-caret-right text-xl"></i>`;
+      }
+
+      // Actualizar puntos indicadores
+      const dotsContainer = document.getElementById('dots-container');
+      dotsContainer.innerHTML = slides.map((_, idx) => `
+        <button onclick="goToSlide(${idx})" class="w-4 h-4 rounded-md transition-all ${idx === currentSlide ? 'bg-[#FACC15] scale-125' : 'bg-white/30 hover:bg-white/60'}" title="Ir al nivel ${idx + 1}"></button>
+      `).join('');
+
+      if (slide.onEnter) {
+        setTimeout(() => slide.onEnter(), 50);
+      }
+    }
+
+    function changeSlide(delta) {
+      const next = currentSlide + delta;
+      if (next >= 0 && next < slides.length) {
+        playSound('click');
+        currentSlide = next;
+        renderSlide();
+      }
+    }
+
+    function goToSlide(index) {
+      playSound('click');
+      currentSlide = index;
+      renderSlide();
+    }
+
+    // Soporte teclado (Flechas)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') changeSlide(1);
+      if (e.key === 'ArrowLeft') changeSlide(-1);
+    });
+
+    // ==========================================
+    // 4. INTERACCIONES ESPECÍFICAS POR DIAPOSITIVA
+    // ==========================================
+
+    // Slide 1: Estrella clicable
+    let starPoints = 0;
+    function collectHeroStar(el) {
+      playSound('coin');
+      starPoints += 100;
+      const badge = document.getElementById('star-badge');
+      badge.textContent = `¡GENIAL! ${starPoints} PTS`;
+      el.classList.add('scale-110');
+      setTimeout(() => el.classList.remove('scale-110'), 180);
+    }
+
+    // Slide 2: Evolución Pac-Man 2D a Raycasting 3D
+    function renderPacmanEvolution(mode) {
+      playSound('coin');
+      const canvas = document.getElementById('pacman-canvas');
+      const title = document.getElementById('pac-title');
+      const desc = document.getElementById('pac-desc');
+      const box = document.getElementById('pac-info-box');
+      if (!canvas) return;
+
+      canvas.width = 400;
+      canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+
+      if (mode === '2d') {
+        if (title) {
+          title.textContent = "JUEGO CLÁSICO 2D (PAC-MAN)";
+          title.className = "font-pixel text-lg text-[#FACC15] mb-2";
+          desc.innerHTML = "En los juegos 2D miramos el mapa <strong>desde el techo</strong> (vista aérea). Vemos las paredes azules del laberinto, los puntitos y los fantasmas al mismo tiempo.";
+          box.className = "bg-[#1E1347] border-2 border-[#FACC15] rounded-2xl p-5";
+        }
+
+        // Fondo negro arcade
+        ctx.fillStyle = "#05030D";
+        ctx.fillRect(0, 0, 400, 240);
+
+        // Laberinto azul estilo Pac-Man
+        ctx.strokeStyle = "#2563EB";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(20, 20, 360, 200);
+        ctx.fillStyle = "#1D4ED8";
+        ctx.fillRect(75, 60, 90, 35);
+        ctx.fillRect(235, 60, 90, 35);
+        ctx.fillRect(75, 145, 90, 35);
+        ctx.fillRect(235, 145, 90, 35);
+
+        // Puntitos amarillos
+        ctx.fillStyle = "#FEF08A";
+        for (let x = 45; x <= 355; x += 28) {
+          ctx.fillRect(x, 118, 6, 6);
+        }
+
+        // Pac-Man amarillo en 2D
+        ctx.fillStyle = "#FACC15";
+        ctx.beginPath();
+        ctx.moveTo(120, 120);
+        ctx.arc(120, 120, 16, 0.22 * Math.PI, 1.78 * Math.PI);
+        ctx.closePath();
+        ctx.fill();
+
+        // Fantasma rojo pixel
+        ctx.fillStyle = "#EF4444";
+        ctx.fillRect(275, 106, 26, 26);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(280, 112, 6, 6);
+        ctx.fillRect(291, 112, 6, 6);
+
+      } else {
+        if (title) {
+          title.textContent = "¡MISMO LABERINTO EN 3D!";
+          title.className = "font-pixel text-lg text-[#FF6B6B] mb-2";
+          desc.innerHTML = "Con <strong>Raycasting</strong> nos metemos dentro del laberinto. ¡Ahora las paredes azules son un pasillo gigante frente a nosotros y el fantasma viene de frente!";
+          box.className = "bg-[#1E1347] border-2 border-[#FF6B6B] rounded-2xl p-5";
+        }
+
+        // Techo oscuro y piso arcade 3D
+        ctx.fillStyle = "#0F172A";
+        ctx.fillRect(0, 0, 400, 120);
+        ctx.fillStyle = "#1E293B";
+        ctx.fillRect(0, 120, 400, 120);
+
+        // Pasillo 3D azul estilo Pac-Man en primera persona
+        const cols = 20;
+        const colW = 400 / cols;
+        for (let i = 0; i < cols; i++) {
+          const distFromCenter = Math.abs(i - cols / 2 + 0.5) / (cols / 2);
+          if (distFromCenter > 0.25) {
+            const h = 40 + distFromCenter * 170;
+            const blueVal = Math.floor(90 + distFromCenter * 165);
+            ctx.fillStyle = `rgb(29, 78, ${blueVal})`;
+            ctx.fillRect(i * colW, 120 - h / 2, colW - 1, h);
+          }
+        }
+
+        // Orbe/puntito brillante en el piso 3D
+        ctx.fillStyle = "#FACC15";
+        ctx.beginPath();
+        ctx.arc(200, 185, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Fantasma rojo gigante acercándose en 3D
+        ctx.fillStyle = "#EF4444";
+        ctx.fillRect(172, 85, 56, 56);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(182, 98, 12, 12);
+        ctx.fillRect(206, 98, 12, 12);
+        ctx.fillStyle = "#1D4ED8";
+        ctx.fillRect(186, 102, 6, 6);
+        ctx.fillRect(210, 102, 6, 6);
+      }
+    }
+
+    // Slide 3: Resaltar 2D vs 3D
+    let highlight3D = false;
+    function toggleDimensionView() {
+      playSound('coin');
+      highlight3D = !highlight3D;
+      const card2d = document.getElementById('card-2d');
+      const card3d = document.getElementById('card-3d');
+      if (!card2d || !card3d) return;
+
+      if (highlight3D) {
+        card3d.classList.add('ring-8', 'ring-[#38BDF8]/50', 'scale-105');
+        card2d.classList.remove('ring-8', 'ring-[#22C55E]/50', 'scale-105');
+      } else {
+        card2d.classList.add('ring-8', 'ring-[#22C55E]/50', 'scale-105');
+        card3d.classList.remove('ring-8', 'ring-[#38BDF8]/50', 'scale-105');
+      }
+    }
+
+    // Slide 4: Simulador Interactivo de Raycasting (2D + 3D)
+    const simPlayer = { x: 160, y: 175, angle: -Math.PI / 2 };
+    const simWalls = [
+      { x: 0, y: 0, w: 320, h: 16 },
+      { x: 0, y: 204, w: 320, h: 16 },
+      { x: 0, y: 0, w: 16, h: 220 },
+      { x: 304, y: 0, w: 16, h: 220 },
+      { x: 90, y: 65, w: 140, h: 24 }
+    ];
+
+    function startRaycastingPlayground() {
+      drawRaycastingSim();
+    }
+
+    function moveSimPlayer(step) {
+      playSound('ray');
+      const nextX = simPlayer.x - Math.cos(simPlayer.angle) * step;
+      const nextY = simPlayer.y - Math.sin(simPlayer.angle) * step;
+      if (nextX > 28 && nextX < 292 && nextY > 102 && nextY < 192) {
+        simPlayer.x = nextX;
+        simPlayer.y = nextY;
+      }
+      drawRaycastingSim();
+    }
+
+    function rotateSimPlayer(deltaAngle) {
+      playSound('ray');
+      simPlayer.angle += deltaAngle;
+      drawRaycastingSim();
+    }
+
+    function castSingleRay(angle) {
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (let d = 1; d < 280; d += 2) {
+        const rx = simPlayer.x + cos * d;
+        const ry = simPlayer.y + sin * d;
+        for (const w of simWalls) {
+          if (rx >= w.x && rx <= w.x + w.w && ry >= w.y && ry <= w.y + w.h) {
+            return { dist: d, hitX: rx, hitY: ry };
+          }
+        }
+      }
+      return { dist: 280, hitX: simPlayer.x + cos * 280, hitY: simPlayer.y + sin * 280 };
+    }
+
+    function drawRaycastingSim() {
+      const c2 = document.getElementById('canvas2d');
+      const c3 = document.getElementById('canvas3d');
+      if (!c2 || !c3) return;
+
+      c2.width = 320;
+      c2.height = 220;
+      c3.width = 320;
+      c3.height = 220;
+
+      const ctx2 = c2.getContext('2d');
+      const ctx3 = c3.getContext('2d');
+
+      // Fondo 2D
+      ctx2.fillStyle = '#0F0924';
+      ctx2.fillRect(0, 0, 320, 220);
+
+      // Paredes 2D
+      ctx2.fillStyle = '#A16207';
+      for (const w of simWalls) {
+        ctx2.fillRect(w.x, w.y, w.w, w.h);
+      }
+
+      // Fondo 3D (Cielo y pasto)
+      ctx3.fillStyle = '#67E8F9';
+      ctx3.fillRect(0, 0, 320, 110);
+      ctx3.fillStyle = '#22C55E';
+      ctx3.fillRect(0, 110, 320, 110);
+
+      const numRays = 40;
+      const fov = Math.PI / 2.5;
+      const sliceW = 320 / numRays;
+
+      for (let i = 0; i < numRays; i++) {
+        const rayAngle = simPlayer.angle - fov / 2 + (i / numRays) * fov;
+        const hit = castSingleRay(rayAngle);
+
+        // Dibujar rayo amarillo en mapa 2D
+        ctx2.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx2.lineWidth = 1.5;
+        ctx2.beginPath();
+        ctx2.moveTo(simPlayer.x, simPlayer.y);
+        ctx2.lineTo(hit.hitX, hit.hitY);
+        ctx2.stroke();
+
+        // Punto rojo de impacto
+        ctx2.fillStyle = '#FF6B6B';
+        ctx2.fillRect(hit.hitX - 2, hit.hitY - 2, 4, 4);
+
+        // Corrección ojo de pez y altura 3D
+        const correctedDist = hit.dist * Math.cos(rayAngle - simPlayer.angle);
+        const wallH = Math.min(200, (5500 / Math.max(15, correctedDist)));
+        const shade = Math.max(0.15, 1 - correctedDist / 240);
+
+        const r = Math.floor(161 * shade);
+        const g = Math.floor(98 * shade);
+        const b = Math.floor(7 * shade);
+
+        ctx3.fillStyle = `rgb(${r},${g},${b})`;
+        ctx3.fillRect(i * sliceW, 110 - wallH / 2, sliceW + 1, wallH);
+      }
+
+      // Dibujar jugador en 2D
+      ctx2.fillStyle = '#22C55E';
+      ctx2.fillRect(simPlayer.x - 8, simPlayer.y - 8, 16, 16);
+    }
+
+    // Slide 5: Laboratorio de Variables (FOV y RES)
